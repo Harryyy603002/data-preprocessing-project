@@ -312,3 +312,37 @@ def hamming_pairs_all(hashes: np.ndarray, max_hamming: int = 3):
         "i": left[keep], "j": right[keep], "hamming": distances[keep].astype(int),
     })
     return result.sort_values(["hamming", "i", "j"]).reset_index(drop=True), max_bucket
+
+
+def popcount64(values: np.ndarray) -> np.ndarray:
+    """Số bit 1 của từng hash uint64 (công khai để notebook kiểm tra cấu trúc hash)."""
+    return _popcount64(values)
+
+
+def hamming_pairs_between(hashes_a: np.ndarray, hashes_b: np.ndarray, max_hamming: int = 3):
+    """Mọi cặp (i trong A, j trong B) có Hamming <= max_hamming. Dùng cho kiểm tra train–test.
+
+    Ghép hai tập, chạy hamming_pairs_all, rồi chỉ giữ cặp có một phần tử thuộc mỗi tập.
+    Trả về (DataFrame với cột i, j, hamming; i là chỉ số trong A, j là chỉ số trong B).
+    """
+    a = np.asarray(hashes_a, dtype=np.uint64)
+    b = np.asarray(hashes_b, dtype=np.uint64)
+    pairs, max_bucket = hamming_pairs_all(np.concatenate([a, b]), max_hamming)
+    na = len(a)
+    cross = pairs[(pairs["i"] < na) & (pairs["j"] >= na)].copy()
+    cross["j"] = cross["j"] - na
+    return cross.reset_index(drop=True), max_bucket
+
+
+def exact_cross_matches(images_a: np.ndarray, images_b: np.ndarray) -> list[tuple[int, int]]:
+    """Cặp (i trong A, j trong B) có byte pixel giống hệt nhau, xác nhận bằng SHA-256."""
+    index: dict[bytes, list[int]] = {}
+    for i, img in enumerate(images_a):
+        digest = hashlib.sha256(np.ascontiguousarray(img).tobytes()).digest()
+        index.setdefault(digest, []).append(i)
+    matches = []
+    for j, img in enumerate(images_b):
+        digest = hashlib.sha256(np.ascontiguousarray(img).tobytes()).digest()
+        for i in index.get(digest, []):
+            matches.append((i, j))
+    return matches
