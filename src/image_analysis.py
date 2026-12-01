@@ -9,6 +9,7 @@ import hashlib
 import numpy as np
 from scipy import ndimage
 from PIL import Image, ImageEnhance
+import pandas as pd
 
 RANDOM_SEED = 42
 
@@ -230,3 +231,84 @@ def structural_similarity(im1, im2, *, channel_axis=None, data_range=255.0, win_
         return float(np.mean([_ssim_2d(a[..., c], b[..., c], data_range, win_size)
                               for c in range(a.shape[-1])]))
     return _ssim_2d(a, b, data_range, win_size)
+
+
+def pixel_saturation_stats(images: np.ndarray, threshold: int = 250, chunk: int = 2_000):
+    """Tỷ lệ pixel >= threshold và == 255 theo từng kênh R, G, B.
+
+    Trả về hai mảng shape (3,): (share_>=threshold, share_==255). Xử lý theo lô để
+    tránh tạo mảng bool lớn cho toàn bộ tập 50.000 ảnh.
+    """
+    arr = np.asarray(images)
+    ge = np.zeros(3, dtype=np.int64)
+    eq = np.zeros(3, dtype=np.int64)
+    for start in range(0, len(arr), chunk):
+        block = arr[start:start + chunk]
+        ge += (block >= threshold).sum(axis=(0, 1, 2))
+        eq += (block == 255).sum(axis=(0, 1, 2))
+    total = arr.shape[0] * arr.shape[1] * arr.shape[2]
+    return ge / total, eq / total
+
+
+def mean_abs_pixel_diff(im1: np.ndarray, im2: np.ndarray) -> float:
+    """Sai khác tuyệt đối trung bình theo pixel và kênh (thang 0–255)."""
+    a = np.asarray(im1, dtype=np.int16)
+    b = np.asarray(im2, dtype=np.int16)
+    return float(np.mean(np.abs(a - b)))
+
+
+def _popcount64(values: np.ndarray) -> np.ndarray:
+    """Số bit 1 của từng phần tử uint64 (vectorized)."""
+    values = np.ascontiguousarray(values, dtype=np.uint64)
+    if values.size == 0:
+        return np.zeros(0, dtype=np.int16)
+    bits = np.unpackbits(values.view(np.uint8).reshape(-1, 8), axis=1)
+    return bits.sum(axis=1).astype(np.int16)
+
+
+def hamming_pairs_all(hashes: np.ndarray, max_hamming: int = 3):
+    """Tìm MỌI cặp có Hamming <= max_hamming trên toàn bộ hash, không lấy mẫu.
+
+    Nguyên lý chuồng bồ câu: chia 64 bit thành (max_hamming + 1) khối liên tiếp.
+    Nếu hai hash khác nhau tối đa max_hamming bit, ít nhất một khối phải bằng nhau.
+    Do đó chỉ cần so các cặp cùng giá trị ở một khối (ứng viên), rồi xác minh khoảng
+    cách đầy đủ trên 64 bit. Cách này không bỏ sót cặp nào thỏa điều kiện.
+
+    Trả về (DataFrame với cột i, j, hamming gồm cả khoảng cách 0, kích thước nhóm lớn nhất).
+    """
+    hashes = np.ascontiguousarray(hashes, dtype=np.uint64)
+    n = len(hashes)
+    n_blocks = max_hamming + 1
+    edges = np.linspace(0, 64, n_blocks + 1).round().astype(int)
+    lefts, rights = [], []
+    max_bucket = 0
+    for b in range(n_blocks):
+        lo, hi = int(edges[b]), int(edges[b + 1])
+        mask = np.uint64((1 << (hi - lo)) - 1)
+        keys = (hashes >> np.uint64(lo)) & mask
+        order = np.argsort(keys, kind="stable")
+        sorted_keys = keys[order]
+        starts = np.flatnonzero(np.r_[True, sorted_keys[1:] != sorted_keys[:-1]])
+        ends = np.r_[starts[1:], len(sorted_keys)]
+        for s, e in zip(starts, ends):
+            size = int(e - s)
+            if size < 2:
+                continue
+            max_bucket = max(max_bucket, size)
+            members = np.sort(order[s:e])
+            ii, jj = np.triu_indices(len(members), k=1)
+            lefts.append(members[ii])
+            rights.append(members[jj])
+    columns = ["i", "j", "hamming"]
+    if not lefts:
+        return pd.DataFrame(columns=columns), max_bucket
+    left = np.concatenate(lefts).astype(np.int64)
+    right = np.concatenate(rights).astype(np.int64)
+    unique_keys = np.unique(left * n + right)
+    left, right = unique_keys // n, unique_keys % n
+    distances = _popcount64(hashes[left] ^ hashes[right])
+    keep = distances <= max_hamming
+    result = pd.DataFrame({
+        "i": left[keep], "j": right[keep], "hamming": distances[keep].astype(int),
+    })
+    return result.sort_values(["hamming", "i", "j"]).reset_index(drop=True), max_bucket
