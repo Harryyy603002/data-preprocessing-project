@@ -257,7 +257,7 @@ def mean_abs_pixel_diff(im1: np.ndarray, im2: np.ndarray) -> float:
     return float(np.mean(np.abs(a - b)))
 
 
-def _popcount64(values: np.ndarray) -> np.ndarray:
+def popcount64(values: np.ndarray) -> np.ndarray:
     """Số bit 1 của từng phần tử uint64 (vectorized)."""
     values = np.ascontiguousarray(values, dtype=np.uint64)
     if values.size == 0:
