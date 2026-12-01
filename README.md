@@ -91,6 +91,8 @@ Lần chạy đầu cần Internet để tải dữ liệu. Adult khoảng vài 
 
 **Quan trọng:** sau khi chạy xong từng notebook, nhấn **Save** (`Ctrl+S`) để lưu output/biểu đồ vào file `.ipynb`. Không xóa output trước khi publish book. Nếu notebook báo lỗi, xử lý lỗi trước khi chuyển chương; không bỏ qua cell lỗi rồi coi như đã hoàn tất.
 
+**Ghi chú về output đã lưu:** các output trong notebook được sinh trên Google Colab với phiên bản thư viện có thể khác `requirements.txt`. Build Jupyter Book không chạy lại notebook (`execute_notebooks: off`), nên output đã lưu là kết quả chính thức của đồ án. Để tái lập đúng kết quả, chạy trên Python 3.11 với `requirements.txt`; các số liệu có thể khác nhỏ do khác phiên bản thư viện, đặc biệt là số đếm phụ thuộc hàm băm và phép lấy mẫu có seed 42.
+
 ## 7. Build Jupyter Book trên máy
 
 Trong terminal đang ở thư mục repository gốc:
