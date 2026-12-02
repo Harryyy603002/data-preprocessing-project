@@ -100,50 +100,124 @@ def compare_numeric_imputers(
     numeric_columns: list[str],
     missing_rate: float = 0.10,
     random_state: int = RANDOM_SEED,
-) -> pd.DataFrame:
-    """Benchmark mean/median/mode, KNN k=3/5/10 and MICE using artificial MCAR.
+    n_repeats: int = 5,
+    return_per_feature: bool = False,
+):
+    """Benchmark seven numeric imputers on repeated, shared MCAR masks.
 
-    Only originally complete numerical cells are used for RMSE. Categorical
-    variables are imputed separately with most-frequent values in model pipelines.
+    The primary comparison is macro-NRMSE: RMSE is computed separately for each
+    feature, divided by that feature's training-sample standard deviation, then
+    averaged across features. This prevents large-scale columns (e.g. ``fnlwgt``)
+    from dominating the ranking. Pooled raw RMSE is retained as a descriptive
+    quantity only. Every method receives exactly the same artificial mask in a
+    repeat. Optionally return a per-feature detail table.
     """
-    from sklearn.metrics import root_mean_squared_error
+    from sklearn.impute import IterativeImputer, KNNImputer, SimpleImputer
+    from sklearn.linear_model import BayesianRidge
+    from sklearn.preprocessing import StandardScaler
+
+    if not 0 < missing_rate < 1:
+        raise ValueError("missing_rate phải nằm trong (0, 1).")
+    if n_repeats < 2:
+        raise ValueError("Nên dùng ít nhất hai lần lặp để đánh giá độ ổn định.")
 
     complete = frame[numeric_columns].dropna().copy()
     if len(complete) < 100:
         raise ValueError("Không đủ dòng numeric complete để benchmark imputation.")
-    # A reproducible cap prevents excessive runtime on lower-memory laptops.
     if len(complete) > 12_000:
         complete = complete.sample(12_000, random_state=random_state)
+
     truth = complete.to_numpy(dtype=float)
-    rng = np.random.default_rng(random_state)
-    mask = rng.random(truth.shape) < missing_rate
-    corrupted = truth.copy()
-    corrupted[mask] = np.nan
-    results = []
+    feature_scales = np.nanstd(truth, axis=0, ddof=1)
+    feature_scales = np.where(feature_scales > 1e-12, feature_scales, np.nan)
+    methods = ["Mean", "Median", "Mode", "KNN (k=3)", "KNN (k=5)", "KNN (k=10)", "MICE / IterativeImputer"]
+    records: list[dict] = []
 
-    simple_methods = {
-        "Mean": SimpleImputer(strategy="mean"),
-        "Median": SimpleImputer(strategy="median"),
-        "Mode": SimpleImputer(strategy="most_frequent"),
-    }
-    for name, imputer in simple_methods.items():
-        restored = imputer.fit_transform(corrupted)
-        results.append({"method": name, "RMSE": float(root_mean_squared_error(truth[mask], restored[mask]))})
+    for repeat in range(n_repeats):
+        seed = random_state + repeat
+        rng = np.random.default_rng(seed)
+        mask = rng.random(truth.shape) < missing_rate
+        # Guard against an unlikely empty mask in a very small experiment.
+        if not mask.any():
+            mask.flat[int(rng.integers(mask.size))] = True
+        corrupted = truth.copy()
+        corrupted[mask] = np.nan
 
-    scaler = StandardScaler()
-    corrupted_scaled = scaler.fit_transform(corrupted)
-    for k in (3, 5, 10):
-        restored_scaled = KNNImputer(n_neighbors=k, weights="distance").fit_transform(corrupted_scaled)
-        restored = scaler.inverse_transform(restored_scaled)
-        results.append({"method": f"KNN (k={k})", "RMSE": float(root_mean_squared_error(truth[mask], restored[mask]))})
+        restored_by_method: dict[str, np.ndarray] = {}
+        for name, strategy in (("Mean", "mean"), ("Median", "median"), ("Mode", "most_frequent")):
+            restored_by_method[name] = SimpleImputer(strategy=strategy).fit_transform(corrupted)
 
-    mice = IterativeImputer(
-        estimator=BayesianRidge(), max_iter=10, initial_strategy="median",
-        random_state=random_state, skip_complete=True
+        # StandardScaler estimates each column's location/scale from observed
+        # values only; NaNs are preserved for KNNImputer and restored afterward.
+        knn_scaler = StandardScaler()
+        corrupted_scaled = knn_scaler.fit_transform(corrupted)
+        for k in (3, 5, 10):
+            imputer = KNNImputer(n_neighbors=k, weights="distance")
+            restored_scaled = imputer.fit_transform(corrupted_scaled)
+            restored_by_method[f"KNN (k={k})"] = knn_scaler.inverse_transform(restored_scaled)
+
+        mice_scaler = StandardScaler()
+        mice_scaled = mice_scaler.fit_transform(corrupted)
+        mice = IterativeImputer(
+            estimator=BayesianRidge(), max_iter=20, initial_strategy="median",
+            random_state=seed, skip_complete=True, tol=1e-3,
+        )
+        restored_mice = mice.fit_transform(mice_scaled)
+        restored_by_method["MICE / IterativeImputer"] = mice_scaler.inverse_transform(restored_mice)
+
+        for method in methods:
+            restored = restored_by_method[method]
+            per_feature_rmse = []
+            per_feature_nrmse = []
+            for j, column in enumerate(numeric_columns):
+                feature_mask = mask[:, j]
+                if not feature_mask.any():
+                    continue
+                rmse = float(np.sqrt(np.mean((truth[feature_mask, j] - restored[feature_mask, j]) ** 2)))
+                scale = feature_scales[j]
+                nrmse = float(rmse / scale) if np.isfinite(scale) else np.nan
+                records.append({
+                    "repeat": repeat + 1, "method": method, "feature": column,
+                    "RMSE": rmse, "NRMSE": nrmse,
+                    "n_masked": int(feature_mask.sum()),
+                })
+                per_feature_rmse.append((rmse, int(feature_mask.sum())))
+                if np.isfinite(nrmse):
+                    per_feature_nrmse.append(nrmse)
+            pooled_count = sum(count for _, count in per_feature_rmse)
+            pooled_rmse = float(np.sqrt(sum(rmse ** 2 * count for rmse, count in per_feature_rmse) / pooled_count))
+            # A compact record is added separately so summary does not depend on
+            # any feature's arbitrary physical unit.
+            records.append({
+                "repeat": repeat + 1, "method": method, "feature": "__OVERALL__",
+                "RMSE": pooled_rmse,
+                "NRMSE": float(np.mean(per_feature_nrmse)) if per_feature_nrmse else np.nan,
+                "n_masked": pooled_count,
+            })
+
+    detail = pd.DataFrame(records)
+    feature_detail = detail[detail["feature"] != "__OVERALL__"].copy()
+    overall = detail[detail["feature"] == "__OVERALL__"].copy()
+    summary = (
+        overall.groupby("method", as_index=False)
+        .agg(
+            RMSE=("RMSE", "mean"),
+            RMSE_std=("RMSE", "std"),
+            macro_NRMSE=("NRMSE", "mean"),
+            macro_NRMSE_std=("NRMSE", "std"),
+            repeats=("repeat", "nunique"),
+        )
+        .sort_values("macro_NRMSE", ascending=True)
+        .reset_index(drop=True)
     )
-    restored = mice.fit_transform(corrupted)
-    results.append({"method": "MICE / IterativeImputer", "RMSE": float(root_mean_squared_error(truth[mask], restored[mask]))})
-    return pd.DataFrame(results).sort_values("RMSE").reset_index(drop=True)
+    per_feature = (
+        feature_detail.groupby(["method", "feature"], as_index=False)
+        .agg(mean_RMSE=("RMSE", "mean"), std_RMSE=("RMSE", "std"),
+             mean_NRMSE=("NRMSE", "mean"), std_NRMSE=("NRMSE", "std"))
+    )
+    if return_per_feature:
+        return summary, per_feature
+    return summary
 
 
 def detect_outliers(frame: pd.DataFrame, numeric_columns: list[str], random_state: int = RANDOM_SEED):
@@ -215,7 +289,10 @@ def binary_target(series: pd.Series) -> pd.Series:
     return mapped.astype(int)
 
 
-def make_preprocessor(numeric_columns, categorical_columns, numeric_scaler="standard", minmax=False):
+def make_preprocessor(
+    numeric_columns, categorical_columns, numeric_scaler="standard", minmax=False,
+    sparse_threshold=0.0,
+):
     """Leakage-safe ColumnTransformer for mixed tabular features."""
     from sklearn.compose import ColumnTransformer
     from sklearn.impute import SimpleImputer
@@ -239,7 +316,7 @@ def make_preprocessor(numeric_columns, categorical_columns, numeric_scaler="stan
     return ColumnTransformer([
         ("numeric", numeric_pipeline, numeric_columns),
         ("categorical", categorical_pipeline, categorical_columns),
-    ], remainder="drop")
+    ], remainder="drop", sparse_threshold=sparse_threshold)
 
 
 def encode_variants(X_train: pd.DataFrame, X_test: pd.DataFrame, categorical_columns: list[str], y_train):

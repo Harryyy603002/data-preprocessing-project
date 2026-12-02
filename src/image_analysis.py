@@ -69,7 +69,7 @@ def phash_collision_groups(hashes: np.ndarray) -> list[list[int]]:
 def near_duplicate_pairs(
     hashes: np.ndarray,
     max_images: int = 5_000,
-    max_hamming: int = 3,
+    max_hamming: int = 2,
     random_state: int = RANDOM_SEED,
 ) -> list[tuple[int, int, int]]:
     """Find near-duplicate candidates within a deterministic subset.
@@ -165,6 +165,82 @@ def convert_color_space(images: np.ndarray, color_space: str) -> np.ndarray:
             raise ValueError(f"Không gian màu không hỗ trợ: {color_space}")
         outputs.append(converted)
     return np.stack(outputs)
+
+
+def normalize_color_space(images: np.ndarray, color_space: str) -> np.ndarray:
+    """Convert uint8 OpenCV color-space output to float32 with channel-aware scales.
+
+    RGB/Grayscale use [0, 1]. OpenCV uint8 HSV uses H in [0, 179] and S/V
+    in [0, 255], so each channel is scaled by its own valid range. OpenCV uint8
+    CIELAB stores L in [0, 255] and a/b around 128; a/b are centered and scaled
+    to approximately [-1, 1].
+    """
+    arr = np.asarray(images)
+    converted = convert_color_space(arr, color_space)
+    out = converted.astype(np.float32, copy=False)
+    if color_space in {"RGB", "Grayscale"}:
+        return out / 255.0
+    if color_space == "HSV":
+        out[..., 0] /= 179.0
+        out[..., 1:] /= 255.0
+        return out
+    if color_space == "LAB":
+        out[..., 0] /= 255.0
+        out[..., 1] = (out[..., 1] - 128.0) / 127.0
+        out[..., 2] = (out[..., 2] - 128.0) / 127.0
+        return out
+    raise ValueError(f"Không gian màu không hỗ trợ: {color_space}")
+
+
+def permutation_test_same_class_pairs(
+    labels_a: np.ndarray,
+    pairs: np.ndarray,
+    labels_b: np.ndarray | None = None,
+    n_permutations: int = 2_000,
+    random_state: int = RANDOM_SEED,
+) -> dict[str, float | int]:
+    """Permutation test for same-class enrichment among a fixed candidate-edge set.
+
+    ``pairs`` has shape (n_pairs, 2). If ``labels_b`` is omitted, both endpoints
+    index ``labels_a`` (within-split pairs). Otherwise the first endpoint indexes
+    ``labels_a`` and the second indexes ``labels_b`` (cross-split pairs).
+
+    Labels are permuted independently within each split, preserving each split's
+    observed class counts. This avoids the invalid independence assumption behind
+    raising the marginal same-class probability to the number of overlapping pairs.
+    The one-sided alternative is enrichment of same-class candidate pairs.
+    """
+    y_a = np.asarray(labels_a)
+    y_b = y_a if labels_b is None else np.asarray(labels_b)
+    edge = np.asarray(pairs, dtype=np.int64)
+    if edge.size == 0:
+        return {
+            "n_pairs": 0, "observed_same_class": 0, "observed_same_class_share": float("nan"),
+            "null_mean_same_class": float("nan"), "permutation_p_value": float("nan"),
+        }
+    if edge.ndim != 2 or edge.shape[1] != 2:
+        raise ValueError("pairs phải có shape (n_pairs, 2).")
+    if edge[:, 0].min() < 0 or edge[:, 0].max() >= len(y_a):
+        raise IndexError("Chỉ số đầu mút thứ nhất nằm ngoài labels_a.")
+    if edge[:, 1].min() < 0 or edge[:, 1].max() >= len(y_b):
+        raise IndexError("Chỉ số đầu mút thứ hai nằm ngoài labels_b.")
+
+    observed = int(np.sum(y_a[edge[:, 0]] == y_b[edge[:, 1]]))
+    rng = np.random.default_rng(random_state)
+    null_counts = np.empty(n_permutations, dtype=np.int32)
+    for iteration in range(n_permutations):
+        perm_a = rng.permutation(y_a)
+        perm_b = perm_a if labels_b is None else rng.permutation(y_b)
+        null_counts[iteration] = np.sum(perm_a[edge[:, 0]] == perm_b[edge[:, 1]])
+    p_value = (1 + int(np.sum(null_counts >= observed))) / (n_permutations + 1)
+    return {
+        "n_pairs": int(len(edge)),
+        "observed_same_class": observed,
+        "observed_same_class_share": float(observed / len(edge)),
+        "null_mean_same_class": float(null_counts.mean()),
+        "null_sd_same_class": float(null_counts.std(ddof=1)) if n_permutations > 1 else 0.0,
+        "permutation_p_value": float(p_value),
+    }
 
 
 def _otsu_edges(magnitude: np.ndarray) -> np.ndarray:
@@ -279,7 +355,7 @@ def _popcount64(values: np.ndarray) -> np.ndarray:
     return bits.sum(axis=1).astype(np.int16)
 
 
-def hamming_pairs_all(hashes: np.ndarray, max_hamming: int = 3):
+def hamming_pairs_all(hashes: np.ndarray, max_hamming: int = 2):
     """Tìm MỌI cặp có Hamming <= max_hamming trên toàn bộ hash, không lấy mẫu.
 
     Nguyên lý chuồng bồ câu: chia 64 bit thành (max_hamming + 1) khối liên tiếp.
@@ -332,7 +408,7 @@ def popcount64(values: np.ndarray) -> np.ndarray:
     return _popcount64(values)
 
 
-def hamming_pairs_between(hashes_a: np.ndarray, hashes_b: np.ndarray, max_hamming: int = 3):
+def hamming_pairs_between(hashes_a: np.ndarray, hashes_b: np.ndarray, max_hamming: int = 2):
     """Mọi cặp (i trong A, j trong B) có Hamming <= max_hamming. Dùng cho kiểm tra train–test.
 
     Ghép hai tập, chạy hamming_pairs_all, rồi chỉ giữ cặp có một phần tử thuộc mỗi tập.
