@@ -91,7 +91,7 @@ Lần chạy đầu cần Internet để tải dữ liệu. Adult khoảng vài 
 
 **Quan trọng:** sau khi chạy xong từng notebook, nhấn **Save** (`Ctrl+S`) để lưu output/biểu đồ vào file `.ipynb`. Không xóa output trước khi publish book. Nếu notebook báo lỗi, xử lý lỗi trước khi chuyển chương; không bỏ qua cell lỗi rồi coi như đã hoàn tất.
 
-**Ghi chú về output đã lưu:** các output trong notebook được sinh trên Google Colab với phiên bản thư viện có thể khác `requirements.txt`. Build Jupyter Book không chạy lại notebook (`execute_notebooks: off`), nên output đã lưu là kết quả chính thức của đồ án. Để tái lập đúng kết quả, chạy trên Python 3.11 với `requirements.txt`; các số liệu có thể khác nhỏ do khác phiên bản thư viện, đặc biệt là số đếm phụ thuộc hàm băm và phép lấy mẫu có seed 42.
+**Ghi chú về output:** sau khi cập nhật phương pháp tiền xử lý và đánh giá, output của các cell đã thay đổi cùng những cell phụ thuộc đã được xóa có chủ đích để tránh trộn kết quả cũ với code mới. Vì vậy, trước khi build/nộp, phải chạy lại **từng notebook từ cell đầu đến cell cuối** bằng môi trường Python 3.11 và đúng `requirements.txt`, sau đó lưu file `.ipynb`. Không dùng các số liệu cũ của những cell đã được thay đổi. Build Jupyter Book không chạy lại notebook (`execute_notebooks: off`), nên output đã lưu là nội dung được xuất bản. Các kết quả có thể khác nếu dùng phiên bản thư viện khác; đặc biệt cần giữ nguyên seed khi so sánh các phép lấy mẫu và hash.
 
 ## 7. Build Jupyter Book trên máy
 
@@ -134,8 +134,8 @@ Nếu username/repository thay đổi, URL cũng thay đổi. Chỉ nộp link t
 
 - Little’s MCAR được chạy trên ma trận có categorical ordinal-coded để đưa về dạng số; p-value phải được diễn giải thận trọng. Kiểm định này chỉ kiểm tra MCAR, không tự phân biệt MAR với MNAR.
 - KS cho tập trước/sau loại ngoại lai là so sánh mô tả trên hai mẫu lồng nhau; không xem p-value như kiểm định độc lập hoàn hảo.
-- CIFAR pHash/near-duplicate được rà soát trên mẫu cố định tối đa 5.000 ảnh; pHash bằng nhau chỉ là candidate. Ảnh chỉ tự động loại khi pixel-identical được xác nhận bằng SHA-256 trên toàn bộ train.
-- Color-space PCA, t-SNE và edge analysis dùng mẫu có seed để giữ thời gian/RAM hợp lý; ghi rõ kích thước mẫu khi thảo luận.
+- CIFAR pHash dùng một mẫu tối đa 5.000 ảnh cho bước xem xét trực quan ban đầu; bước tìm cặp Hamming được chạy trên toàn bộ hash train và toàn bộ cặp train–test bằng chia khối để tránh bỏ sót ứng viên trong ngưỡng. pHash chỉ tạo candidate; chỉ ảnh pixel-identical được xác nhận bằng SHA-256 mới tự động loại khỏi train. Trên bộ hash quan sát có popcount cố định 32, khoảng cách Hamming là số chẵn nên ngưỡng khác 0 nhỏ nhất là 2; cần kiểm tra lại popcount nếu đổi thuật toán hoặc dataset. Các cạnh pHash được kiểm định enrichment theo lớp bằng permutation test trên đồ thị cạnh, không giả định các cặp độc lập.
+- Color-space PCA và edge analysis dùng mẫu có seed để giữ thời gian/RAM hợp lý; scree plot PCA nâng cao dùng IncrementalPCA fit theo batch trên toàn bộ train sau khi loại ảnh pixel-identical, còn PCA/t-SNE visualization và silhouette dùng các mẫu con có seed. Ghi rõ kích thước mẫu khi thảo luận.
 - CIFAR-10 32×32 nên resize lên 64×64/128×128 là upscale, không tạo chi tiết ảnh mới.
 - Với class imbalance, SMOTE/ADASYN được thử trên tập biến số để tránh nội suy giả các mã One-Hot; kết quả chỉ đại diện thí nghiệm numeric-only này.
 
