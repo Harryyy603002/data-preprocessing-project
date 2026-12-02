@@ -167,29 +167,42 @@ def convert_color_space(images: np.ndarray, color_space: str) -> np.ndarray:
     return np.stack(outputs)
 
 
+def _otsu_edges(magnitude: np.ndarray) -> np.ndarray:
+    """Nhị phân hóa bản đồ độ lớn gradient bằng ngưỡng Otsu của CHÍNH ảnh đó.
+
+    Magnitude được chuẩn hóa về 0–255 cho từng ảnh rồi lấy ngưỡng Otsu. Tỷ lệ pixel
+    cạnh vì vậy phụ thuộc nội dung ảnh, khác với phân vị cố định (sẽ cho tỷ lệ hằng số).
+    """
+    scaled = cv2.normalize(magnitude, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+    if scaled.max() == 0:
+        return np.zeros(scaled.shape, dtype=np.uint8)
+    threshold, _ = cv2.threshold(scaled, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    return (scaled > threshold).astype(np.uint8)
+
+
 def edge_map(image: np.ndarray, method: str, setting: str) -> np.ndarray:
-    """Apply Sobel, Prewitt or Canny with two predefined parameter sets."""
+    """Bản đồ cạnh nhị phân (0/1) cho Sobel, Prewitt hoặc Canny với hai bộ tham số.
+
+    - Sobel: setting A dùng kernel 3×3, setting B dùng kernel 5×5. Ngưỡng Otsu.
+    - Prewitt: setting A dùng kernel 3×3, setting B dùng kernel mở rộng 5×3 (làm trơn
+      5 hàng, đạo hàm 3 cột) và 3×5 cho trục y. Ngưỡng Otsu.
+    - Canny: setting A (50, 150), setting B (100, 200).
+    """
     gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
     if method == "Sobel":
         ksize = 3 if setting == "A" else 5
         gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=ksize)
         gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=ksize)
-        magnitude = cv2.magnitude(gx, gy)
-        threshold = np.percentile(magnitude, 85 if setting == "A" else 75)
-        return (magnitude >= threshold).astype(np.uint8)
+        return _otsu_edges(cv2.magnitude(gx, gy))
     if method == "Prewitt":
-        if setting == "A":
-            kx = np.array([[-1, 0, 1], [-1, 0, 1], [-1, 0, 1]], dtype=np.float32)
-            ky = kx.T
-        else:
-            base = np.array([-1, 0, 1], dtype=np.float32)
-            kx = np.tile(base, (5, 1))
-            ky = kx.T
-        gx = cv2.filter2D(gray.astype(np.float32), -1, kx)
-        gy = cv2.filter2D(gray.astype(np.float32), -1, ky)
-        magnitude = cv2.magnitude(gx, gy)
-        threshold = np.percentile(magnitude, 85 if setting == "A" else 75)
-        return (magnitude >= threshold).astype(np.uint8)
+        k = 3 if setting == "A" else 5
+        d = np.array([-1, 0, 1], dtype=np.float32)
+        kx = np.outer(np.ones(k, dtype=np.float32), d)  # (k, 3): làm trơn theo hàng, đạo hàm theo cột
+        ky = np.outer(d, np.ones(k, dtype=np.float32))  # (3, k)
+        gray32 = gray.astype(np.float32)
+        gx = cv2.filter2D(gray32, -1, kx)
+        gy = cv2.filter2D(gray32, -1, ky)
+        return _otsu_edges(cv2.magnitude(gx, gy))
     if method == "Canny":
         low, high = (50, 150) if setting == "A" else (100, 200)
         return (cv2.Canny(gray, low, high) > 0).astype(np.uint8)
