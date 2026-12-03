@@ -1,0 +1,2 @@
+Locally generated intermediate outputs are excluded from Git.
+
