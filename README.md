@@ -15,7 +15,7 @@
 - **Phần (a) — Tabular Data:** Adult Census Income.
 - **Phần (b) — Image Data:** CIFAR-10.
 
-Cuốn Jupyter Book có bốn notebook chương (EDA + preprocessing cho từng loại dữ liệu), một trang mở đầu và một chương báo cáo/thảo luận. Những kết quả số, p-value, biểu đồ và kết luận cuối cùng phải được sinh ra bằng cách chạy notebook trên máy của sinh viên; repository ban đầu không chứa số liệu giả lập.
+Cuốn Jupyter Book có bốn notebook chương (EDA + preprocessing cho từng loại dữ liệu), một trang mở đầu và một chương báo cáo/thảo luận. Các kết quả số, p-value, biểu đồ và kết luận trong book được tạo từ quá trình thực thi notebook trên Google Colab hoặc môi trường Python tương thích tại máy cá nhân. Notebook được lưu kèm output thực nghiệm để Jupyter Book có thể hiển thị đầy đủ kết quả khi build mà không cần thực thi lại các thí nghiệm tốn tài nguyên.
 
 ## 3. Nguồn dữ liệu
 
@@ -47,7 +47,10 @@ data-preprocessing-project/
 │   ├── report.md                       # báo cáo so sánh và thảo luận
 │   └── references.bib                  # tài liệu tham khảo
 ├── docs/
-│   ├── coverage_checklist.md           # đối chiếu yêu cầu/rubric theo chương
+│   └── coverage_checklist.md           # đối chiếu yêu cầu/rubric theo chương
+├── scripts/
+│   ├── check_notebooks.py              # kiểm tra notebook, output lỗi và placeholder
+│   └── run_all.ps1                     # chạy tuần tự bốn notebook trên Windows
 ├── src/
 │   ├── __init__.py
 │   ├── data_loading.py                 # tải/kiểm tra dữ liệu từ Hugging Face
@@ -60,7 +63,7 @@ data-preprocessing-project/
 
 ## 5. Cài đặt môi trường trên Windows 11
 
-Khuyến nghị **Python 3.11 64-bit** và VS Code có extension Python + Jupyter. Không cần cài CUDA, PyTorch hay TensorFlow vì đồ án này dùng các thuật toán thống kê/ML và OpenCV chạy CPU; GPU RTX 2050 không bắt buộc.
+Khuyến nghị **Python 3.11 64-bit** và VS Code có extension Python + Jupyter. Các thí nghiệm hiện tại sử dụng chủ yếu thuật toán thống kê, Scikit-learn và OpenCV trên CPU; không yêu cầu GPU, CUDA, PyTorch hoặc TensorFlow.
 
 Mở thư mục repository đã giải nén bằng VS Code, sau đó mở Terminal trong VS Code và chạy lần lượt:
 
@@ -87,11 +90,11 @@ Trong VS Code, mở một notebook, chọn kernel **Python (preprocessing-projec
 3. `book/04_EDA_image.ipynb`
 4. `book/05_preprocessing_image.ipynb`
 
-Lần chạy đầu cần Internet để tải dữ liệu. Adult khoảng vài MB; CIFAR-10 có khoảng 60.000 ảnh nên tải và giải mã lâu hơn. Laptop 12 GB RAM nên giữ các notebook chạy lần lượt, không mở nhiều kernel cùng lúc. Các bước pHash/PCA/t-SNE và ablation là bước tốn thời gian nhất; notebook đã giới hạn một số phép trực quan hóa theo mẫu có seed cố định và in rõ kích thước mẫu.
+Lần chạy đầu cần Internet để tải dữ liệu. Adult khoảng vài MB; CIFAR-10 có khoảng 60.000 ảnh nên tải và giải mã lâu hơn. Nên chạy các notebook tuần tự, tránh mở nhiều kernel cùng lúc khi thiết bị có bộ nhớ giới hạn. Các bước pHash/PCA/t-SNE và ablation là bước tốn thời gian nhất; notebook đã giới hạn một số phép trực quan hóa theo mẫu có seed cố định và in rõ kích thước mẫu.
 
 **Quan trọng:** sau khi chạy xong từng notebook, nhấn **Save** (`Ctrl+S`) để lưu output/biểu đồ vào file `.ipynb`. Không xóa output trước khi publish book. Nếu notebook báo lỗi, xử lý lỗi trước khi chuyển chương; không bỏ qua cell lỗi rồi coi như đã hoàn tất.
 
-**Ghi chú về output:** sau khi cập nhật phương pháp tiền xử lý và đánh giá, output của các cell đã thay đổi cùng những cell phụ thuộc đã được xóa có chủ đích để tránh trộn kết quả cũ với code mới. Vì vậy, trước khi build/nộp, phải chạy lại **từng notebook từ cell đầu đến cell cuối** bằng môi trường Python 3.11 và đúng `requirements.txt`, sau đó lưu file `.ipynb`. Không dùng các số liệu cũ của những cell đã được thay đổi. Build Jupyter Book không chạy lại notebook (`execute_notebooks: off`), nên output đã lưu là nội dung được xuất bản. Các kết quả có thể khác nếu dùng phiên bản thư viện khác; đặc biệt cần giữ nguyên seed khi so sánh các phép lấy mẫu và hash.
+**Ghi chú về output và môi trường:** output đang lưu trong bốn notebook là kết quả của lần thực thi mới trên Google Colab. Một số warning trong output có đường dẫn `/usr/local/lib/python3.13/dist-packages`, cho thấy các cell phát sinh warning đã chạy trong runtime Python 3.13. Trong khi đó, `requirements.txt` pin môi trường mục tiêu Python 3.11 và GitHub Actions cũng dùng Python 3.11 để build; do cấu hình `execute_notebooks: off`, GitHub Actions chỉ render output đã lưu chứ không chạy lại notebook. Vì vậy, build thành công xác nhận book render được, nhưng không chứng minh toàn bộ thí nghiệm đã được tái lập trong Python 3.11. Nếu cần xác nhận tái lập độc lập theo `requirements.txt`, hãy tạo môi trường Python 3.11, chạy lần lượt bốn notebook từ đầu đến cuối và so sánh output trước khi thay thế kết quả đang lưu. Không trộn output từ các môi trường hoặc phiên bản thư viện khác nhau. Giữ nguyên seed khi so sánh các phép lấy mẫu và hash.
 
 ## 7. Build Jupyter Book trên máy
 
@@ -143,14 +146,15 @@ Nếu username/repository thay đổi, URL cũng thay đổi. Chỉ nộp link t
 
 Checklist chi tiết đối chiếu đề và rubric nằm ở [docs/coverage_checklist.md](docs/coverage_checklist.md).
 
-- [ ] Điền họ tên, MSSV và lớp; xóa toàn bộ placeholder.
-- [ ] Notebook 1–4 chạy từ đầu đến cuối không có lỗi.
-- [ ] Output và hình được lưu trong các notebook.
-- [ ] `jupyter-book build book/` chạy thành công.
-- [ ] Đã thảo luận kết quả thực tế trong `book/report.md`.
-- [ ] Repository không chứa `.venv`, cache, dữ liệu thô hoặc file quá lớn.
-- [ ] GitHub Actions deploy thành công; GitHub Pages hiển thị đầy đủ cuốn book.
-- [ ] Kiểm tra link book ở chế độ ẩn danh trước khi nộp Moodle.
+- [x] Đã điền họ tên, MSSV và lớp; không còn placeholder.
+- [x] Bốn notebook đã chạy và lưu output thực nghiệm; script kiểm tra notebook không phát hiện code cell chưa chạy hoặc output lỗi.
+- [x] Output và biểu đồ được lưu trong các notebook.
+- [x] `jupyter-book build book/` chạy thành công trong GitHub Actions.
+- [x] Đã hoàn thiện phần phân tích và thảo luận trong `book/report.md`.
+- [x] Repository không chứa môi trường ảo, cache Hugging Face hoặc dữ liệu thô được tải về.
+- [x] GitHub Actions build và deploy thành công; GitHub Pages đã được xuất bản và truy cập được.
+- [ ] Kiểm tra lại toàn bộ website ở chế độ ẩn danh và bảo đảm URL ổn định trước khi nộp Moodle.
+- [ ] Nếu cần xác nhận tái lập đúng bộ phiên bản đã pin, chạy lại bốn notebook bằng Python 3.11 và `requirements.txt`; output hiện tại có dấu vết một số cell chạy bằng Python 3.13.
 
 ---
 
