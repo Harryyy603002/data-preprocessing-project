@@ -248,7 +248,7 @@ Các đặc trưng quan trọng theo Random Forest gồm `age`, `fnlwgt`, nhóm 
 
 RFE được đánh giá bằng nested 5-fold CV để preprocessing và lựa chọn đặc trưng diễn ra bên trong các fold. Trên mẫu train phân tầng tối đa 2.000 dòng, Outer 5-fold F1 đạt **0,6386 ± 0,0338**. Số đặc trưng được chọn theo năm outer fold là `[50, 75, 75, 75, 75]`. Sự khác nhau giữa các fold cho thấy số lượng đặc trưng được lựa chọn phụ thuộc vào phân hoạch dữ liệu. Kết quả này không được thay bằng kết quả RFECV cũ vì quy trình hiện tại đã được thiết kế lại để hạn chế preprocessing leakage.
 
-PCA trên sáu thuộc tính số cho cumulative explained variance lần lượt khoảng 0,2179 (1 PC), 0,3913 (2 PCs), 0,5611 (3 PCs), 0,7186 (4 PCs), 0,8663 (5 PCs) và 1,0 (6 PCs). t-SNE và UMAP được dùng để trực quan hóa mẫu có giới hạn; các hình nhúng chỉ phục vụ khám phá cấu trúc lân cận, không thay thế chỉ số đánh giá mô hình hoặc chứng minh quan hệ nhân quả.
+PCA trên sáu thuộc tính số cho cumulative explained variance lần lượt khoảng 0,2179 (1 PC), 0,3913 (2 PCs), 0,5611 (3 PCs), 0,7186 (4 PCs), 0,8663 (5 PCs) và 1,0 (6 PCs). t-SNE được dùng để trực quan hóa mẫu có giới hạn; hình nhúng chỉ phục vụ khám phá cấu trúc lân cận, không thay thế chỉ số đánh giá mô hình hoặc chứng minh quan hệ nhân quả.
 
 ### 3.8. Class imbalance và đánh giá mô hình
 
